@@ -104,7 +104,7 @@
       // กรณีเปิดบน Chrome/PC ทั่วไป (ไม่ใช่ Pi Browser และไม่ใช่ Sandbox) ให้จำลองการทำงานให้ดูทันที
       if (!isPiBrowser && !isSandbox) {
         log("[โหมดจำลองบน PC] ไม่พบแอป Pi Browser จึงจำลองการส่งข้อมูลแทน...");
-        log("จำลองการเรียก Pi.createPayment -> amount: 1, recipient: " + targetRecipient);
+        log("จำลองการเรียก Pi.createPayment -> amount: 1, target: " + targetRecipient);
         setTimeout(() => {
           log("[โหมดจำลองสำเร็จ] พร้อมทดสอบจริงเมื่อเปิดผ่านแอป Pi Browser บนมือถือ");
           payBtn.disabled = false;
@@ -118,11 +118,11 @@
         const auth = await authenticateWithTimeout(["username", "payments"], onIncompletePaymentFound);
         log("สวัสดี " + auth.user.username);
 
+        // ส่งเฉพาะ amount, memo และ metadata ตามสเปกของ Pi SDK
         Pi.createPayment(
           { 
             amount: 1, 
-            memo: "Demo", 
-            recipient: targetRecipient,
+            memo: "โอนไปยัง: " + targetRecipient.slice(0, 8) + "...", 
             metadata: { 
               productId: 42,
               recipient: targetRecipient 
@@ -145,13 +145,13 @@
               payBtn.disabled = false;
             },
             onError: (err) => {
-              log("ผิดพลาด: " + err);
+              log("ผิดพลาด: " + (err && err.message ? err.message : JSON.stringify(err)));
               payBtn.disabled = false;
             }
           }
         );
       } catch (e) {
-        log("เกิดข้อผิดพลาด: " + e.message);
+        log("เกิดข้อผิดพลาด: " + (e && e.message ? e.message : JSON.stringify(e)));
         payBtn.disabled = false;
       }
     });
