@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PFX - สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย</title>
+  <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 16px; }
+    button { padding: 14px 20px; font-size: 18px; border: 0; border-radius: 10px;
+             background: #6b3fa0; color: #fff; }
+    #status { margin-top: 16px; white-space: pre-wrap; color: #333; }
+  </style>
+</head>
+<body>
+  <h1>สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย</h1>
+  <button id="payBtn">ทดสอบจ่าย 1 Test-π</button>
+  <div id="status">พร้อมใช้งาน</div>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const log = (m) => { statusEl.textContent += "\n" + m; };
+
+    const api = async (path, body) => {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      return r;
+    };
+
+    try {
+      Pi.init({ version: "2.0", sandbox: true });
+      log("Pi SDK โหลดแล้ว");
+    } catch (e) {
+      log("Pi SDK ไม่พร้อม: " + e);
+    }
+
+    // จัดการรายการค้างจากครั้งก่อน
+    async function onIncompletePaymentFound(payment) {
+      log("พบการชำระเงินค้างอยู่: " + payment.identifier);
+      const txid = payment.transaction && payment.transaction.txid;
+      if (txid) {
+        const r = await api("/api/complete", { paymentId: payment.identifier, txid });
+        log("ปิดรายการค้าง (complete): " + r.status);
+      } else {
+        const r = await api("/api/cancel", { paymentId: payment.identifier });
+        log("ยกเลิกรายการค้าง (cancel): " + r.status);
+      }
+    }
+
+    document.getElementById("payBtn").addEventListener("click", async () => {
+      try {
+        log("กำลังเข้าสู่ระบบ...");
+        const auth = await Pi.authenticate(["username", "payments"], onIncompletePaymentFound);
+        log("สวัสดี " + auth.user.username);
+
+        Pi.createPayment(
+          { amount: 1, memo: "Demo", metadata: { productId: 42 } },
+          {
+            onReadyForServerApproval: async (id) => {
+              log("กำลังอนุมัติ: " + id);
+              const r = await api("/api/approve", { paymentId: id });
+              log("อนุมัติ: " + r.status);
+            },
+            onReadyForServerCompletion: async (id, txid) => {
+              log("กำลังปิดรายการ...");
+              const r = await api("/api/complete", { paymentId: id, txid });
+              log("เสร็จสิ้น: " + r.status);
+            },
+            onCancel: (id) => log("ยกเลิก: " + id),
+            onError: (err) => log("ผิดพลาด: " + err)
+          }
+        );
+      } catch (e) {
+        log("เกิดข้อผิดพลาด: " + e);
+      }
+    });
+  </script>
+</body>
+</html>
