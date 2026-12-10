@@ -10,7 +10,7 @@
     button { padding: 14px 20px; font-size: 18px; border: 0; border-radius: 10px;
              background: #6b3fa0; color: #fff; cursor: pointer; }
     button:disabled { background: #aaa; cursor: not-allowed; }
-    #status { margin-top: 16px; white-space: pre-wrap; color: #333; line-height: 1.5; }
+    #status { margin-top: 16px; white-space: pre-wrap; color: #333; line-height: 1.5; word-break: break-all; }
   </style>
 </head>
 <body>
@@ -22,6 +22,21 @@
     const statusEl = document.getElementById("status");
     const payBtn = document.getElementById("payBtn");
     const log = (m) => { statusEl.textContent += "\n" + m; };
+
+    // อาร์เรย์เก็บ Address กระเป๋าปลายทาง 5 รายการ (สามารถแก้ไขเป็น Address จริงที่ต้องการทดสอบได้)
+    const recipientWallets = [
+      "GD7X5K2M8N4P9Q1R6S3T0V2W8Y4Z7A1B5C9D3E6F8G2H4J7K9L1M3N5",
+      "GA2B4C6D8E0F2G4H6J8K0L2M4N6P8Q0R2S4T6V8W0X2Y4Z6A8B0C2D4",
+      "GC9E7G5J3L1N9Q7S5V3X1Z9B7D5F3H1K9M7P5R3T1W9Y7A5C3E1G9J7",
+      "GB1D3F5H7K9M1P3R5T7V9X1Z3B5D7F9H1K3M5P7R9T1V3X5Z7B9D1F3",
+      "GF8H6K4M2P0R8T6V4X2Z0B8D6F4H2K0M8P6R4T2V0X8Z6B4D2F0H8K6"
+    ];
+
+    // ฟังก์ชันสุ่มเลือก Address จากอาร์เรย์
+    const getRandomRecipient = () => {
+      const randomIndex = Math.floor(Math.random() * recipientWallets.length);
+      return recipientWallets[randomIndex];
+    };
 
     // ตรวจสอบว่าเปิดผ่าน Pi Browser หรือ Sandbox หรือไม่
     const isSandbox = window.location.hostname.includes("sandbox") || document.referrer.includes("sandbox.minepi.com");
@@ -63,17 +78,29 @@
         const auth = await Pi.authenticate(["username", "payments"], onIncompletePaymentFound);
         log("สวัสดี " + auth.user.username);
 
+        // สุ่มกระเป๋าปลายทางใหม่ทุกครั้งที่กดปุ่ม
+        const targetRecipient = getRandomRecipient();
+        log("สุ่มกระเป๋าปลายทาง: " + targetRecipient);
+
         Pi.createPayment(
-          { amount: 1, memo: "Demo", metadata: { productId: 42 } },
+          { 
+            amount: 1, 
+            memo: "Demo", 
+            recipient: targetRecipient,
+            metadata: { 
+              productId: 42,
+              recipient: targetRecipient 
+            } 
+          },
           {
             onReadyForServerApproval: async (id) => {
               log("กำลังอนุมัติ: " + id);
-              const r = await api("/api/approve", { paymentId: id });
+              const r = await api("/api/approve", { paymentId: id, recipient: targetRecipient });
               log("ผลอนุมัติ (Server Status): " + r.status);
             },
             onReadyForServerCompletion: async (id, txid) => {
               log("กำลังปิดรายการ...");
-              const r = await api("/api/complete", { paymentId: id, txid: txid });
+              const r = await api("/api/complete", { paymentId: id, txid: txid, recipient: targetRecipient });
               log("เสร็จสิ้น (Server Status): " + r.status);
               payBtn.disabled = false;
             },
