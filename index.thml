@@ -42,7 +42,7 @@
       log("พบการชำระเงินค้างอยู่: " + payment.identifier);
       const txid = payment.transaction && payment.transaction.txid;
       if (txid) {
-        const r = await api("/api/complete", { paymentId: payment.identifier, txid });
+        const r = await api("/api/complete", { paymentId: payment.identifier, txd });
         log("ปิดรายการค้าง (complete): " + r.status);
       } else {
         const r = await api("/api/cancel", { paymentId: payment.identifier });
