@@ -6,22 +6,33 @@
   <title>PFX - สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย</title>
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
   <style>
-    body { font-family: sans-serif; padding: 16px; }
-    button { padding: 14px 20px; font-size: 18px; border: 0; border-radius: 10px;
+    body { font-family: sans-serif; padding: 16px; max-width: 600px; margin: auto; }
+    .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
+    button { padding: 14px 20px; font-size: 16px; border: 0; border-radius: 10px;
              background: #6b3fa0; color: #fff; cursor: pointer; }
     button:disabled { background: #aaa; cursor: not-allowed; }
-    #status { margin-top: 16px; white-space: pre-wrap; color: #333; line-height: 1.5; word-break: break-all; }
+    #clearBtn { background: #555; }
+    #status { margin-top: 16px; padding: 12px; background: #f4f4f6; border-radius: 8px;
+              white-space: pre-wrap; color: #333; line-height: 1.6; word-break: break-all; font-size: 14px; }
   </style>
 </head>
 <body>
-  <h1>สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย</h1>
-  <button id="payBtn">ทดสอบจ่าย 1 Test-π</button>
+  <h2>สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย</h2>
+  <div class="btn-group">
+    <button id="payBtn">ทดสอบจ่าย 1 Test-π</button>
+    <button id="clearBtn" type="button">ล้างข้อความ</button>
+  </div>
   <div id="status">พร้อมใช้งาน</div>
 
   <script>
     const statusEl = document.getElementById("status");
     const payBtn = document.getElementById("payBtn");
+    const clearBtn = document.getElementById("clearBtn");
     const log = (m) => { statusEl.textContent += "\n" + m; };
+
+    clearBtn.addEventListener("click", () => {
+      statusEl.textContent = "ล้างหน้าจอแล้ว - พร้อมใช้งาน";
+    });
 
     // อาร์เรย์เก็บ Address กระเป๋าปลายทาง 5 รายการ
     const recipientWallets = [
@@ -38,18 +49,19 @@
       return recipientWallets[randomIndex];
     };
 
-    // ฟังก์ชันช่วยจับเวลาหาก Pi.authenticate ไม่ตอบสนองภายใน 8 วินาที
-    const authenticateWithTimeout = (scopes, onIncomplete, timeoutMs = 8000) => {
+    // ตรวจสอบสภาพแวดล้อมเบราว์เซอร์
+    const isSandbox = window.location.hostname.includes("sandbox") || document.referrer.includes("sandbox.minepi.com");
+    const isPiBrowser = /PiBrowser/i.test(navigator.userAgent);
+
+    // ฟังก์ชันช่วยจับเวลาหาก Pi.authenticate ไม่ตอบสนองภายใน 20 วินาที
+    const authenticateWithTimeout = (scopes, onIncomplete, timeoutMs = 20000) => {
       return Promise.race([
         Pi.authenticate(scopes, onIncomplete),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("หมดเวลาเชื่อมต่อ กรุณาเปิดลิงก์นี้ผ่านแอป Pi Browser")), timeoutMs)
+          setTimeout(() => reject(new Error("หมดเวลาเชื่อมต่อ (20 วินาที) กรุณาตรวจสอบว่าเปิดผ่านแอป Pi Browser และลงทะเบียน URL ใน Developer Portal แล้ว")), timeoutMs)
         )
       ]);
     };
-
-    // ตรวจสอบว่าเปิดผ่าน Pi Browser หรือ Sandbox หรือไม่
-    const isSandbox = window.location.hostname.includes("sandbox") || document.referrer.includes("sandbox.minepi.com");
 
     const api = async (path, body) => {
       const r = await fetch(path, {
@@ -62,7 +74,8 @@
 
     try {
       Pi.init({ version: "2.0", sandbox: isSandbox });
-      log("Pi SDK โหลดแล้ว (โหมด: " + (isSandbox ? "Sandbox" : "Pi Browser") + ")");
+      const envLabel = isSandbox ? "Sandbox" : (isPiBrowser ? "Pi Browser จริง" : "เบราว์เซอร์ทั่วไป (โหมดจำลอง)");
+      log("Pi SDK โหลดแล้ว (สภาพแวดล้อม: " + envLabel + ")");
     } catch (e) {
       log("Pi SDK ไม่พร้อม: " + e);
     }
@@ -82,14 +95,28 @@
 
     payBtn.addEventListener("click", async () => {
       payBtn.disabled = true;
+      log("----------------------------------------");
+
+      // สุ่มกระเป๋าปลายทางใหม่ทุกครั้งที่กดปุ่ม
+      const targetRecipient = getRandomRecipient();
+      log("สุ่มกระเป๋าปลายทางได้: " + targetRecipient);
+
+      // กรณีเปิดบน Chrome/PC ทั่วไป (ไม่ใช่ Pi Browser และไม่ใช่ Sandbox) ให้จำลองการทำงานให้ดูทันที
+      if (!isPiBrowser && !isSandbox) {
+        log("[โหมดจำลองบน PC] ไม่พบแอป Pi Browser จึงจำลองการส่งข้อมูลแทน...");
+        log("จำลองการเรียก Pi.createPayment -> amount: 1, recipient: " + targetRecipient);
+        setTimeout(() => {
+          log("[โหมดจำลองสำเร็จ] พร้อมทดสอบจริงเมื่อเปิดผ่านแอป Pi Browser บนมือถือ");
+          payBtn.disabled = false;
+        }, 800);
+        return;
+      }
+
+      // กรณีเปิดใน Pi Browser หรือ Sandbox จริง
       try {
-        log("กำลังเข้าสู่ระบบ... (หากค้างตรงนี้ ให้เปิดลิงก์นี้ในแอป Pi Browser)");
+        log("กำลังเข้าสู่ระบบ Pi Network...");
         const auth = await authenticateWithTimeout(["username", "payments"], onIncompletePaymentFound);
         log("สวัสดี " + auth.user.username);
-
-        // สุ่มกระเป๋าปลายทางใหม่ทุกครั้งที่กดปุ่ม
-        const targetRecipient = getRandomRecipient();
-        log("สุ่มกระเป๋าปลายทาง: " + targetRecipient);
 
         Pi.createPayment(
           { 
