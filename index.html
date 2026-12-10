@@ -7,6 +7,10 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
   <style>
     body { font-family: sans-serif; padding: 16px; max-width: 600px; margin: auto; }
+    .wallet-box { margin-bottom: 16px; padding: 12px; background: #f9f8fc; border: 1px solid #e0d8ee; border-radius: 10px; }
+    .wallet-box label { display: block; font-weight: bold; margin-bottom: 6px; color: #4a2875; font-size: 14px; }
+    textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ccc; border-radius: 6px;
+               font-family: monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
     .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
     button { padding: 14px 20px; font-size: 16px; border: 0; border-radius: 10px;
              background: #6b3fa0; color: #fff; cursor: pointer; }
@@ -18,6 +22,16 @@
 </head>
 <body>
   <h2>สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย</h2>
+
+  <div class="wallet-box">
+    <label for="walletList">รายการ Public Key กระเป๋าปลายทาง (บรรทัดละ 1 กระเป๋า — แก้ไขได้ทันที):</label>
+    <textarea id="walletList" rows="5">GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7
+GB6NVEN5HSUBKMYCE5ZOWSK5K23TBWRUQLZY3KNMXUZ3AQ2ESC4MY4AQ
+GCZST3XVCDTUJ76ZAV2HA72KYQM4Y52275P555555555555555555555
+GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX
+GD777777777777777777777777777777777777777777777777777777</textarea>
+  </div>
+
   <div class="btn-group">
     <button id="payBtn">ทดสอบจ่าย 1 Test-π</button>
     <button id="clearBtn" type="button">ล้างข้อความ</button>
@@ -28,25 +42,22 @@
     const statusEl = document.getElementById("status");
     const payBtn = document.getElementById("payBtn");
     const clearBtn = document.getElementById("clearBtn");
+    const walletListEl = document.getElementById("walletList");
     const log = (m) => { statusEl.textContent += "\n" + m; };
 
     clearBtn.addEventListener("click", () => {
       statusEl.textContent = "ล้างหน้าจอแล้ว - พร้อมใช้งาน";
     });
 
-    // สำคัญ: นำ Public Key ของกระเป๋า Testnet จริงที่เปิดใช้งานแล้วมาใส่แทนที่ทั้ง 5 รายการนี้
-    const recipientWallets = [
-      "ใส่_PUBLIC_KEY_กระเป๋าจริงใบที่_1_ตรงนี้",
-      "ใส่_PUBLIC_KEY_กระเป๋าจริงใบที่_2_ตรงนี้",
-      "ใส่_PUBLIC_KEY_กระเป๋าจริงใบที่_3_ตรงนี้",
-      "ใส่_PUBLIC_KEY_กระเป๋าจริงใบที่_4_ตรงนี้",
-      "ใส่_PUBLIC_KEY_กระเป๋าจริงใบที่_5_ตรงนี้"
-    ];
-
-    // ฟังก์ชันสุ่มเลือก Address จากอาร์เรย์
+    // ฟังก์ชันสุ่มเลือก Address จากรายการในกล่องข้อความ
     const getRandomRecipient = () => {
-      const randomIndex = Math.floor(Math.random() * recipientWallets.length);
-      return recipientWallets[randomIndex];
+      const wallets = walletListEl.value
+        .split("\n")
+        .map(w => w.trim())
+        .filter(w => w.length > 0);
+      if (wallets.length === 0) return "";
+      const randomIndex = Math.floor(Math.random() * wallets.length);
+      return wallets[randomIndex];
     };
 
     // ตรวจสอบสภาพแวดล้อมเบราว์เซอร์
@@ -101,9 +112,9 @@
       const targetRecipient = getRandomRecipient();
       log("สุ่มกระเป๋าปลายทางได้: " + targetRecipient);
 
-      // ตรวจสอบว่าใส่ Public Key จริงหรือยัง
+      // ตรวจสอบรูปแบบ Public Key เบื้องต้น (ขึ้นต้นด้วย G และยาว 56 ตัวอักษร)
       if (!targetRecipient.startsWith("G") || targetRecipient.length !== 56) {
-        log("แจ้งเตือน: กรุณาใส่ Public Key กระเป๋า Testnet จริง (ขึ้นต้นด้วย G ความยาว 56 ตัวอักษร) ในโค้ดก่อนทดสอบ");
+        log("แจ้งเตือน: Public Key ไม่ถูกต้อง (ต้องขึ้นต้นด้วย G และยาว 56 ตัวอักษร)");
         payBtn.disabled = false;
         return;
       }
