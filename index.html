@@ -8,8 +8,9 @@
   <style>
     body { font-family: sans-serif; padding: 16px; }
     button { padding: 14px 20px; font-size: 18px; border: 0; border-radius: 10px;
-             background: #6b3fa0; color: #fff; }
-    #status { margin-top: 16px; white-space: pre-wrap; color: #333; }
+             background: #6b3fa0; color: #fff; cursor: pointer; }
+    button:disabled { background: #aaa; cursor: not-allowed; }
+    #status { margin-top: 16px; white-space: pre-wrap; color: #333; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -19,7 +20,11 @@
 
   <script>
     const statusEl = document.getElementById("status");
+    const payBtn = document.getElementById("payBtn");
     const log = (m) => { statusEl.textContent += "\n" + m; };
+
+    // ตรวจสอบว่าเปิดผ่าน Pi Browser หรือ Sandbox หรือไม่
+    const isSandbox = window.location.hostname.includes("sandbox") || document.referrer.includes("sandbox.minepi.com");
 
     const api = async (path, body) => {
       const r = await fetch(path, {
@@ -31,8 +36,9 @@
     };
 
     try {
-      Pi.init({ version: "2.0", sandbox: false });
-      log("Pi SDK โหลดแล้ว");
+      // ปรับ sandbox อัตโนมัติตามช่องทางที่เปิด
+      Pi.init({ version: "2.0", sandbox: isSandbox });
+      log("Pi SDK โหลดแล้ว (โหมด: " + (isSandbox ? "Sandbox" : "Pi Browser") + ")");
     } catch (e) {
       log("Pi SDK ไม่พร้อม: " + e);
     }
@@ -42,7 +48,7 @@
       log("พบการชำระเงินค้างอยู่: " + payment.identifier);
       const txid = payment.transaction && payment.transaction.txid;
       if (txid) {
-        const r = await api("/api/complete", { paymentId: payment.identifier, txd });
+        const r = await api("/api/complete", { paymentId: payment.identifier, txid: txid });
         log("ปิดรายการค้าง (complete): " + r.status);
       } else {
         const r = await api("/api/cancel", { paymentId: payment.identifier });
@@ -50,9 +56,10 @@
       }
     }
 
-    document.getElementById("payBtn").addEventListener("click", async () => {
+    payBtn.addEventListener("click", async () => {
+      payBtn.disabled = true;
       try {
-        log("กำลังเข้าสู่ระบบ...");
+        log("กำลังเข้าสู่ระบบ... (หากค้างตรงนี้ ให้เปิดลิงก์นี้ในแอป Pi Browser)");
         const auth = await Pi.authenticate(["username", "payments"], onIncompletePaymentFound);
         log("สวัสดี " + auth.user.username);
 
@@ -62,19 +69,27 @@
             onReadyForServerApproval: async (id) => {
               log("กำลังอนุมัติ: " + id);
               const r = await api("/api/approve", { paymentId: id });
-              log("อนุมัติ: " + r.status);
+              log("ผลอนุมัติ (Server Status): " + r.status);
             },
             onReadyForServerCompletion: async (id, txid) => {
               log("กำลังปิดรายการ...");
-              const r = await api("/api/complete", { paymentId: id, txid });
-              log("เสร็จสิ้น: " + r.status);
+              const r = await api("/api/complete", { paymentId: id, txid: txid });
+              log("เสร็จสิ้น (Server Status): " + r.status);
+              payBtn.disabled = false;
             },
-            onCancel: (id) => log("ยกเลิก: " + id),
-            onError: (err) => log("ผิดพลาด: " + err)
+            onCancel: (id) => {
+              log("ยกเลิกรายการ: " + id);
+              payBtn.disabled = false;
+            },
+            onError: (err) => {
+              log("ผิดพลาด: " + err);
+              payBtn.disabled = false;
+            }
           }
         );
       } catch (e) {
         log("เกิดข้อผิดพลาด: " + e);
+        payBtn.disabled = false;
       }
     });
   </script>
