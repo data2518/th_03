@@ -1,0 +1,14 @@
+VERSION="2.0.0"
+
+[DOCUMENTATION]
+ORG_NAME="สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย"
+ORG_URL="https://th03-six.vercel.app"
+ORG_DESCRIPTION="สนับสนุนให้ชุมชนใช้เครือข่าย PI เป็นเครื่องมือส่งเสริมการค้าขาย การแลกเปลี่ยน และการสร้างรายได้ในท้องถิ่น"
+
+[[CURRENCIES]]
+code="TH"
+issuer="GCC4ZZ66Z42TALLGCMUEAFUBXHS7XCCIK5JYNOQCY63ZP3DGALGYURG2"
+display_decimals=2
+name="Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย"
+desc="จัดอบรม จัดบูธ และกิจกรรมสร้างการรับรู้เกี่ยวกับระบบนิเวศ Pi"
+image="https://โดเมนของคุณ/logo.png"
