@@ -54,12 +54,13 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
       statusEl.textContent = "ล้างหน้าจอแล้ว - พร้อมใช้งาน";
     });
 
-    // สุ่มเลือก Public Key (เฉพาะที่ขึ้นต้นด้วย G และยาว 56 ตัวอักษร)
+    // สุ่มเลือก Public Key (ตรวจรูปแบบ: G + อักษร base32 อีก 55 ตัว = 56 ตัว)
+    const PUBKEY_RE = /^G[A-Z2-7]{55}$/;
     const getRandomRecipient = () => {
       const wallets = walletListEl.value
         .split("\n")
         .map(w => w.trim())
-        .filter(w => w.startsWith("G") && w.length === 56);
+        .filter(w => PUBKEY_RE.test(w));
       if (wallets.length === 0) return "";
       return wallets[Math.floor(Math.random() * wallets.length)];
     };
@@ -73,7 +74,7 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
       body: JSON.stringify(body)
     });
 
-    // ปิดรายการ: จำ paymentId ที่เคยปิดแล้ว กันเรียกซ้ำ
+    // ปิดรายการ: จำ paymentId ที่ปิดสำเร็จแล้ว กันเรียกซ้ำ
     const completedIds = new Set();
     async function completePayment(paymentId, txid, recipient) {
       if (completedIds.has(paymentId)) {
@@ -84,7 +85,16 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
       const t = await r.text();
       console.log("COMPLETE RESPONSE", r.status, t);
       log("ปิดรายการ (Server Status): " + r.status + " " + t.slice(0, 300));
-      if (r.status < 500) completedIds.add(paymentId); // 5xx ให้ลองใหม่ได้
+      // จำเมื่อสำเร็จ (2xx) หรือรายการถูกยกเลิกแล้ว (409) เพื่อไม่ให้เรียกวนซ้ำ
+      // ส่วน 4xx/5xx อื่น ๆ ให้ลองใหม่ได้
+      if (r.ok || r.status === 409) completedIds.add(paymentId);
+    }
+
+    async function cancelPayment(paymentId) {
+      const r = await api("/api/cancel", { paymentId });
+      const t = await r.text();
+      console.log("CANCEL RESPONSE", r.status, t);
+      log("ยกเลิกรายการ (cancel): " + r.status + " " + t.slice(0, 300));
     }
 
     // รายการค้างจากครั้งก่อน: มี txid -> complete, ไม่มี -> cancel
@@ -95,10 +105,7 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
         if (txid) {
           await completePayment(payment.identifier, txid, null);
         } else {
-          const r = await api("/api/cancel", { paymentId: payment.identifier });
-          const t = await r.text();
-          console.log("CANCEL RESPONSE", r.status, t);
-          log("ยกเลิกรายการค้าง (cancel): " + r.status + " " + t.slice(0, 300));
+          await cancelPayment(payment.identifier);
         }
       } catch (e) {
         log("จัดการรายการค้างไม่สำเร็จ: " + e.message);
@@ -118,12 +125,15 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
       return authPromise;
     };
 
+    let piReady = false;
     try {
+      if (typeof Pi === "undefined") throw new Error("โหลด pi-sdk.js ไม่สำเร็จ (ตรวจอินเทอร์เน็ต)");
       Pi.init({ version: "2.0", sandbox: isSandbox });
+      piReady = true;
       const envLabel = isSandbox ? "Sandbox" : (isPiBrowser ? "Pi Browser จริง" : "เบราว์เซอร์ทั่วไป (โหมดจำลอง)");
       log("Pi SDK โหลดแล้ว (สภาพแวดล้อม: " + envLabel + ")");
     } catch (e) {
-      log("Pi SDK ไม่พร้อม: " + e);
+      log("Pi SDK ไม่พร้อม: " + (e && e.message ? e.message : e));
     }
 
     payBtn.addEventListener("click", async () => {
@@ -148,6 +158,12 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
         return;
       }
 
+      if (!piReady) {
+        log("Pi SDK ยังไม่พร้อม กรุณารีเฟรชหน้าในแอป Pi Browser");
+        payBtn.disabled = false;
+        return;
+      }
+
       try {
         log("กำลังเข้าสู่ระบบ Pi Network...");
         const auth = await getAuth();
@@ -167,9 +183,15 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
                 const t = await r.text();
                 console.log("APPROVE RESPONSE", r.status, t);
                 log("ผลอนุมัติ (Server Status): " + r.status + " " + t.slice(0, 300));
-                if (!r.ok) payBtn.disabled = false;
+                if (!r.ok) {
+                  // อนุมัติไม่ผ่าน: ยกเลิกรายการ ไม่ให้ค้างจนกดจ่ายครั้งต่อไปไม่ได้
+                  // (409 = ถูกยกเลิกไปแล้ว ไม่ต้องยกเลิกซ้ำ)
+                  if (r.status !== 409) await cancelPayment(id);
+                  payBtn.disabled = false;
+                }
               } catch (e) {
                 log("เรียก /api/approve ไม่สำเร็จ: " + e.message);
+                try { await cancelPayment(id); } catch (_) {}
                 payBtn.disabled = false;
               }
             },
@@ -187,7 +209,11 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
               payBtn.disabled = false;
             },
             onError: (err) => {
-              log("ผิดพลาด: " + (err && err.message ? err.message : JSON.stringify(err)));
+              const msg = err && err.message ? err.message : JSON.stringify(err);
+              log("ผิดพลาด: " + msg);
+              if (/pending/i.test(msg)) {
+                log("มีรายการค้างอยู่ — กรุณารีเฟรชหน้านี้ ระบบจะจัดการรายการค้างให้อัตโนมัติ แล้วลองกดจ่ายใหม่");
+              }
               payBtn.disabled = false;
             }
           }
