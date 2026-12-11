@@ -8,7 +8,7 @@ ORG_DESCRIPTION="สนับสนุนให้ชุมชนใช้เค
 
 [[CURRENCIES]]
 code="TH"
-issuer="GCC4ZZ66Z42TALLGCMUEAFUBXHS7XCCIK5JYNOQCY63ZP3DGALGYURG2"
+issuer="GAJVDPB4FIVXZO6DPCGFDM5YXEEKTRR3FCFAI5YXXK5JHXJD7NMTBFDS"
 display_decimals=2
 name="Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย"
 desc="จัดอบรม จัดบูธ และกิจกรรมสร้างการรับรู้เกี่ยวกับระบบนิเวศ Pi"
