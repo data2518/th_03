@@ -27,9 +27,7 @@
     <label for="walletList">รายการ Public Key กระเป๋าปลายทาง (บรรทัดละ 1 กระเป๋า — แก้ไขได้ทันที):</label>
     <textarea id="walletList" rows="5">GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7
 GB6NVEN5HSUBKMYCE5ZOWSK5K23TBWRUQLZY3KNMXUZ3AQ2ESC4MY4AQ
-GCZST3XVCDTUJ76ZAV2HA72KYQM4Y52275P555555555555555555555
-GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX
-GD777777777777777777777777777777777777777777777777777777</textarea>
+GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
   </div>
 
   <div class="btn-group">
@@ -91,16 +89,19 @@ GD777777777777777777777777777777777777777777777777777777</textarea>
       log("Pi SDK ไม่พร้อม: " + e);
     }
 
-    // จัดการรายการค้างจากครั้งก่อน
+    // จัดการรายการค้างจากครั้งก่อน (ครอบ try/catch ไม่ให้ล้มเงียบ)
     async function onIncompletePaymentFound(payment) {
       log("พบการชำระเงินค้างอยู่: " + payment.identifier);
-      const txid = payment.transaction && payment.transaction.txid;
-      if (txid) {
-        const r = await api("/api/complete", { paymentId: payment.identifier, txid: txid });
-        log("ปิดรายการค้าง (complete): " + r.status);
-      } else {
-        const r = await api("/api/cancel", { paymentId: payment.identifier });
-        log("ยกเลิกรายการค้าง (cancel): " + r.status);
+      try {
+        const txid = payment.transaction && payment.transaction.txid;
+        const r = txid
+          ? await api("/api/complete", { paymentId: payment.identifier, txid })
+          : await api("/api/cancel", { paymentId: payment.identifier });
+        const t = await r.text();
+        console.log("INCOMPLETE RESPONSE", r.status, t);
+        log((txid ? "ปิดรายการค้าง (complete): " : "ยกเลิกรายการค้าง (cancel): ") + r.status);
+      } catch (e) {
+        log("จัดการรายการค้างไม่สำเร็จ: " + e.message);
       }
     }
 
@@ -136,26 +137,40 @@ GD777777777777777777777777777777777777777777777777777777</textarea>
         const auth = await authenticateWithTimeout(["username", "payments"], onIncompletePaymentFound);
         log("สวัสดี " + auth.user.username);
 
-        // เรียก Pi.createPayment โดยส่งเฉพาะ amount, memo และ metadata
         Pi.createPayment(
-          { 
-            amount: 1, 
-            memo: "โอนไปยัง: " + targetRecipient.slice(0, 8) + "...", 
-            metadata: { 
+          {
+            amount: 1,
+            memo: "โอนไปยัง: " + targetRecipient.slice(0, 8) + "...",
+            metadata: {
               productId: 42,
-              recipient: targetRecipient 
-            } 
+              recipient: targetRecipient
+            }
           },
           {
             onReadyForServerApproval: async (id) => {
               log("กำลังอนุมัติ: " + id);
-              const r = await api("/api/approve", { paymentId: id, recipient: targetRecipient });
-              log("ผลอนุมัติ (Server Status): " + r.status);
+              try {
+                const r = await api("/api/approve", { paymentId: id, recipient: targetRecipient });
+                const t = await r.text();
+                console.log("APPROVE RESPONSE", r.status, t);
+                log("ผลอนุมัติ (Server Status): " + r.status + " " + t.slice(0, 200));
+              } catch (e) {
+                console.log("APPROVE FETCH ERROR", e);
+                log("เรียก /api/approve ไม่สำเร็จ: " + e.message);
+                payBtn.disabled = false;
+              }
             },
             onReadyForServerCompletion: async (id, txid) => {
               log("กำลังปิดรายการ...");
-              const r = await api("/api/complete", { paymentId: id, txid: txid, recipient: targetRecipient });
-              log("เสร็จสิ้น (Server Status): " + r.status);
+              try {
+                const r = await api("/api/complete", { paymentId: id, txid: txid, recipient: targetRecipient });
+                const t = await r.text();
+                console.log("COMPLETE RESPONSE", r.status, t);
+                log("เสร็จสิ้น (Server Status): " + r.status + " " + t.slice(0, 200));
+              } catch (e) {
+                console.log("COMPLETE FETCH ERROR", e);
+                log("เรียก /api/complete ไม่สำเร็จ: " + e.message);
+              }
               payBtn.disabled = false;
             },
             onCancel: (id) => {
