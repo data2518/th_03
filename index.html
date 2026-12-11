@@ -7,6 +7,8 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
   <style>
     body { font-family: sans-serif; padding: 16px; max-width: 600px; margin: auto; }
+    .note { margin-bottom: 12px; padding: 10px 12px; background: #fff8e6; border: 1px solid #f0d9a0;
+            border-radius: 8px; font-size: 13px; line-height: 1.5; color: #5a4300; }
     .wallet-box { margin-bottom: 16px; padding: 12px; background: #f9f8fc; border: 1px solid #e0d8ee; border-radius: 10px; }
     .wallet-box label { display: block; font-weight: bold; margin-bottom: 6px; color: #4a2875; font-size: 14px; }
     textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ccc; border-radius: 6px;
@@ -23,8 +25,13 @@
 <body>
   <h2>สมาคมเครือข่าย Pi เพื่อพัฒนาชุมชนเศรษฐกิจไทย</h2>
 
+  <div class="note">
+    หมายเหตุ: การจ่ายผ่าน Pi SDK เงินจะเข้า<b>กระเป๋าของแอป</b>เสมอ
+    กระเป๋าที่สุ่มได้ถูกบันทึกใน metadata ของรายการเท่านั้น ไม่ได้รับเงินโดยตรง
+  </div>
+
   <div class="wallet-box">
-    <label for="walletList">รายการ Public Key กระเป๋าปลายทาง (บรรทัดละ 1 กระเป๋า — แก้ไขได้ทันที):</label>
+    <label for="walletList">รายการ Public Key (บรรทัดละ 1 กระเป๋า — แก้ไขได้ทันที):</label>
     <textarea id="walletList" rows="5">GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7
 GB6NVEN5HSUBKMYCE5ZOWSK5K23TBWRUQLZY3KNMXUZ3AQ2ESC4MY4AQ
 GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
@@ -47,38 +54,68 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
       statusEl.textContent = "ล้างหน้าจอแล้ว - พร้อมใช้งาน";
     });
 
-    // ฟังก์ชันสุ่มเลือก Address จากรายการในกล่องข้อความ
+    // สุ่มเลือก Public Key (เฉพาะที่ขึ้นต้นด้วย G และยาว 56 ตัวอักษร)
     const getRandomRecipient = () => {
       const wallets = walletListEl.value
         .split("\n")
         .map(w => w.trim())
-        .filter(w => w.length > 0);
+        .filter(w => w.startsWith("G") && w.length === 56);
       if (wallets.length === 0) return "";
-      const randomIndex = Math.floor(Math.random() * wallets.length);
-      return wallets[randomIndex];
+      return wallets[Math.floor(Math.random() * wallets.length)];
     };
 
-    // ตรวจสอบสภาพแวดล้อมเบราว์เซอร์
     const isSandbox = window.location.hostname.includes("sandbox") || document.referrer.includes("sandbox.minepi.com");
     const isPiBrowser = /PiBrowser/i.test(navigator.userAgent);
 
-    // ฟังก์ชันช่วยจับเวลาหาก Pi.authenticate ไม่ตอบสนองภายใน 20 วินาที
-    const authenticateWithTimeout = (scopes, onIncomplete, timeoutMs = 20000) => {
-      return Promise.race([
-        Pi.authenticate(scopes, onIncomplete),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("หมดเวลาเชื่อมต่อ (20 วินาที) กรุณาตรวจสอบว่าเปิดผ่านแอป Pi Browser และลงทะเบียน URL ใน Developer Portal แล้ว")), timeoutMs)
-        )
-      ]);
-    };
+    const api = (path, body) => fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
 
-    const api = async (path, body) => {
-      const r = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
-      return r;
+    // ปิดรายการ: จำ paymentId ที่เคยปิดแล้ว กันเรียกซ้ำ
+    const completedIds = new Set();
+    async function completePayment(paymentId, txid, recipient) {
+      if (completedIds.has(paymentId)) {
+        log("ข้ามการปิดรายการซ้ำ: " + paymentId);
+        return;
+      }
+      const r = await api("/api/complete", { paymentId, txid, recipient });
+      const t = await r.text();
+      console.log("COMPLETE RESPONSE", r.status, t);
+      log("ปิดรายการ (Server Status): " + r.status + " " + t.slice(0, 300));
+      if (r.status < 500) completedIds.add(paymentId); // 5xx ให้ลองใหม่ได้
+    }
+
+    // รายการค้างจากครั้งก่อน: มี txid -> complete, ไม่มี -> cancel
+    async function onIncompletePaymentFound(payment) {
+      log("พบการชำระเงินค้างอยู่: " + payment.identifier);
+      try {
+        const txid = payment.transaction && payment.transaction.txid;
+        if (txid) {
+          await completePayment(payment.identifier, txid, null);
+        } else {
+          const r = await api("/api/cancel", { paymentId: payment.identifier });
+          const t = await r.text();
+          console.log("CANCEL RESPONSE", r.status, t);
+          log("ยกเลิกรายการค้าง (cancel): " + r.status + " " + t.slice(0, 300));
+        }
+      } catch (e) {
+        log("จัดการรายการค้างไม่สำเร็จ: " + e.message);
+      }
+    }
+
+    // เรียก Pi.authenticate ครั้งเดียว แล้วใช้ผลซ้ำ
+    let authPromise = null;
+    const getAuth = () => {
+      if (!authPromise) {
+        authPromise = Promise.race([
+          Pi.authenticate(["username", "payments"], onIncompletePaymentFound),
+          new Promise((_, reject) => setTimeout(() => reject(new Error(
+            "หมดเวลาเชื่อมต่อ (20 วินาที) กรุณาเปิดผ่านแอป Pi Browser และลงทะเบียน URL ใน Developer Portal แล้ว")), 20000))
+        ]).catch(e => { authPromise = null; throw e; });
+      }
+      return authPromise;
     };
 
     try {
@@ -89,62 +126,38 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
       log("Pi SDK ไม่พร้อม: " + e);
     }
 
-    // จัดการรายการค้างจากครั้งก่อน (ครอบ try/catch ไม่ให้ล้มเงียบ)
-    async function onIncompletePaymentFound(payment) {
-      log("พบการชำระเงินค้างอยู่: " + payment.identifier);
-      try {
-        const txid = payment.transaction && payment.transaction.txid;
-        const r = txid
-          ? await api("/api/complete", { paymentId: payment.identifier, txid })
-          : await api("/api/cancel", { paymentId: payment.identifier });
-        const t = await r.text();
-        console.log("INCOMPLETE RESPONSE", r.status, t);
-        log((txid ? "ปิดรายการค้าง (complete): " : "ยกเลิกรายการค้าง (cancel): ") + r.status);
-      } catch (e) {
-        log("จัดการรายการค้างไม่สำเร็จ: " + e.message);
-      }
-    }
-
     payBtn.addEventListener("click", async () => {
       payBtn.disabled = true;
       log("----------------------------------------");
 
-      // สุ่มกระเป๋าปลายทางใหม่ทุกครั้งที่กดปุ่ม
       const targetRecipient = getRandomRecipient();
-      log("สุ่มกระเป๋าปลายทางได้: " + targetRecipient);
-
-      // ตรวจสอบรูปแบบ Public Key เบื้องต้น (ขึ้นต้นด้วย G และยาว 56 ตัวอักษร)
-      if (!targetRecipient.startsWith("G") || targetRecipient.length !== 56) {
-        log("แจ้งเตือน: Public Key ไม่ถูกต้อง (ต้องขึ้นต้นด้วย G และยาว 56 ตัวอักษร)");
+      if (!targetRecipient) {
+        log("แจ้งเตือน: ไม่พบ Public Key ที่ถูกต้อง (ต้องขึ้นต้นด้วย G และยาว 56 ตัวอักษร)");
         payBtn.disabled = false;
         return;
       }
+      log("สุ่มกระเป๋าได้: " + targetRecipient + " (บันทึกใน metadata เท่านั้น เงินเข้ากระเป๋าของแอป)");
 
-      // กรณีเปิดบน Chrome/PC ทั่วไป (ไม่ใช่ Pi Browser และไม่ใช่ Sandbox) ให้จำลองการทำงานให้ดูทันที
+      // โหมดจำลองบน PC
       if (!isPiBrowser && !isSandbox) {
         log("[โหมดจำลองบน PC] ไม่พบแอป Pi Browser จึงจำลองการส่งข้อมูลแทน...");
-        log("จำลองการเรียก Pi.createPayment -> amount: 1, target: " + targetRecipient);
         setTimeout(() => {
-          log("[โหมดจำลองสำเร็จ] พร้อมทดสอบจริงเมื่อเปิดผ่านแอป Pi Browser บนมือถือ");
+          log("[โหมดจำลองสำเร็จ] พร้อมทดสอบจริงเมื่อเปิดผ่าน Pi Browser");
           payBtn.disabled = false;
         }, 800);
         return;
       }
 
-      // กรณีเปิดใน Pi Browser หรือ Sandbox จริง
       try {
         log("กำลังเข้าสู่ระบบ Pi Network...");
-        const auth = await authenticateWithTimeout(["username", "payments"], onIncompletePaymentFound);
+        const auth = await getAuth();
         log("สวัสดี " + auth.user.username);
 
         Pi.createPayment(
           {
             amount: 1,
-            memo: "โอนไปยัง: " + targetRecipient.slice(0, 8) + "...",
-            metadata: {
-              productId: 42,
-              recipient: targetRecipient
-            }
+            memo: "ทดสอบการชำระเงิน (ผู้รับสุ่ม: " + targetRecipient.slice(0, 8) + "...)",
+            metadata: { productId: 42, recipient: targetRecipient }
           },
           {
             onReadyForServerApproval: async (id) => {
@@ -153,9 +166,9 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
                 const r = await api("/api/approve", { paymentId: id, recipient: targetRecipient });
                 const t = await r.text();
                 console.log("APPROVE RESPONSE", r.status, t);
-                log("ผลอนุมัติ (Server Status): " + r.status + " " + t.slice(0, 200));
+                log("ผลอนุมัติ (Server Status): " + r.status + " " + t.slice(0, 300));
+                if (!r.ok) payBtn.disabled = false;
               } catch (e) {
-                console.log("APPROVE FETCH ERROR", e);
                 log("เรียก /api/approve ไม่สำเร็จ: " + e.message);
                 payBtn.disabled = false;
               }
@@ -163,12 +176,8 @@ GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX</textarea>
             onReadyForServerCompletion: async (id, txid) => {
               log("กำลังปิดรายการ...");
               try {
-                const r = await api("/api/complete", { paymentId: id, txid: txid, recipient: targetRecipient });
-                const t = await r.text();
-                console.log("COMPLETE RESPONSE", r.status, t);
-                log("เสร็จสิ้น (Server Status): " + r.status + " " + t.slice(0, 200));
+                await completePayment(id, txid, targetRecipient);
               } catch (e) {
-                console.log("COMPLETE FETCH ERROR", e);
                 log("เรียก /api/complete ไม่สำเร็จ: " + e.message);
               }
               payBtn.disabled = false;
