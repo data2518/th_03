@@ -1,18 +1,32 @@
-const response = await fetch(`https://api.minepi.com/v2/payments/${paymentId}/approve`, {
-  method: "POST",
-  headers: {
-    Authorization: `Key ${process.env.PI_API_KEY}`,
-    "Content-Type": "application/json",
-  },
-});
+export default async function handler(req, res) {
+  if (req.method !== "POST") return res.status(405).end();
 
-const text = await response.text();
-console.log(`[APPROVE RESULT] status=${response.status} body=${text}`);
+  const { paymentId, recipient } = req.body;
+  if (!paymentId) return res.status(400).json({ error: "ไม่พบ paymentId" });
 
-let data;
-try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  console.log(`[APPROVE] Payment ID: ${paymentId}`);
 
-return res.status(response.status).json({
-  ...data,
-  simulatedRecipient: recipient || null,
-});
+  try {
+    const response = await fetch(`https://api.minepi.com/v2/payments/${paymentId}/approve`, {
+      method: "POST",
+      headers: {
+        Authorization: `Key ${process.env.PI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+    });
+
+    const text = await response.text();
+    console.log(`[APPROVE RESULT] status=${response.status} body=${text}`);
+
+    let data;
+    try { data = JSON.parse(text); } catch { data = { raw: text }; }
+
+    return res.status(response.status).json({
+      ...data,
+      simulatedRecipient: recipient || null,
+    });
+  } catch (error) {
+    console.error("[APPROVE ERROR]:", error);
+    return res.status(500).json({ error: error.message });
+  }
+}
